@@ -80,6 +80,12 @@ static NSUInteger getMaxVipLevel(void) {
 
 %end
 
+%hook VMVPNManager
+
+- (BOOL)isVipBanned { return NO; }
+
+%end
+
 %end // VPNMaster
 
 // MARK: - Kiwi VPN (timon.kiwi.vpn / ShadowCoel)
@@ -199,6 +205,253 @@ static NSData *patchKiwiUserData(NSData *data) {
 
 %end // KiwiVPN
 
+// MARK: - VPN Super (mobi.mobilejump.freevpn)
+
+static NSDictionary *vpnSuperFakeReceiptEntry(void) {
+    return @{
+        @"quantity": @"1",
+        @"product_id": @"mobi.mobilejump.freevpn.003",
+        @"transaction_id": @"1000000999999999",
+        @"original_transaction_id": @"1000000999999999",
+        @"purchase_date": @"2025-01-01 00:00:00 Etc/GMT",
+        @"purchase_date_ms": @"1735689600000",
+        @"purchase_date_pst": @"2024-12-31 16:00:00 America/Los_Angeles",
+        @"original_purchase_date": @"2025-01-01 00:00:00 Etc/GMT",
+        @"original_purchase_date_ms": @"1735689600000",
+        @"original_purchase_date_pst": @"2024-12-31 16:00:00 America/Los_Angeles",
+        @"expires_date": @"2099-01-01 00:00:00 Etc/GMT",
+        @"expires_date_ms": @"4102444800000",
+        @"expires_date_pst": @"2098-12-31 16:00:00 America/Los_Angeles",
+        @"web_order_line_item_id": @"1000000999999998",
+        @"is_trial_period": @"false",
+        @"is_in_intro_offer_period": @"false",
+        @"in_app_ownership_type": @"PURCHASED"
+    };
+}
+
+static NSDictionary *vpnSuperFakeVerifyReceiptDict(NSDictionary *existingReceipt) {
+    NSDictionary *entry = vpnSuperFakeReceiptEntry();
+    NSMutableDictionary *receiptInfo = existingReceipt ? [existingReceipt mutableCopy] : [NSMutableDictionary dictionary];
+    long long nowMs = (long long)([[NSDate date] timeIntervalSince1970] * 1000.0);
+    NSString *nowMsStr = [NSString stringWithFormat:@"%lld", nowMs];
+    receiptInfo[@"bundle_id"] = @"mobi.mobilejump.freevpn";
+    receiptInfo[@"receipt_type"] = @"Production";
+    if (!receiptInfo[@"adam_id"]) receiptInfo[@"adam_id"] = @1370293473;
+    if (!receiptInfo[@"app_item_id"]) receiptInfo[@"app_item_id"] = @1370293473;
+    if (!receiptInfo[@"application_version"]) receiptInfo[@"application_version"] = @"1223081213";
+    if (!receiptInfo[@"original_application_version"]) receiptInfo[@"original_application_version"] = @"210827";
+    if (!receiptInfo[@"original_purchase_date_ms"]) receiptInfo[@"original_purchase_date_ms"] = @"1631115432000";
+    if (!receiptInfo[@"receipt_creation_date_ms"]) receiptInfo[@"receipt_creation_date_ms"] = nowMsStr;
+    if (!receiptInfo[@"request_date_ms"]) receiptInfo[@"request_date_ms"] = nowMsStr;
+    receiptInfo[@"in_app"] = @[entry];
+    return @{
+        @"status": @0,
+        @"environment": @"Production",
+        @"receipt": receiptInfo,
+        @"latest_receipt": @"e30=",
+        @"latest_receipt_info": @[entry],
+        @"pending_renewal_info": @[
+            @{
+                @"auto_renew_product_id": @"mobi.mobilejump.freevpn.003",
+                @"product_id": @"mobi.mobilejump.freevpn.003",
+                @"original_transaction_id": @"1000000999999999",
+                @"auto_renew_status": @"1"
+            }
+        ]
+    };
+}
+
+static id patchVPNSuperObj(id obj, int depth) {
+    if (depth > 5) return obj;
+    if ([obj isKindOfClass:[NSDictionary class]]) {
+        NSDictionary *dict = (NSDictionary *)obj;
+        NSMutableDictionary *m = nil;
+        if (dict[@"status"] != nil && [dict[@"receipt"] isKindOfClass:[NSDictionary class]]) {
+            NSDictionary *r = dict[@"receipt"];
+            NSString *bid = r[@"bundle_id"];
+            if (!bid || [bid isEqualToString:@"mobi.mobilejump.freevpn"]) {
+                return vpnSuperFakeVerifyReceiptDict(r);
+            }
+        }
+        if (dict[@"paid_access_levels"] != nil || dict[@"profile_id"] != nil) {
+            m = [dict mutableCopy];
+            NSDictionary *lvl = @{
+                @"id": @"premium",
+                @"is_active": @YES,
+                @"is_lifetime": @NO,
+                @"is_refund": @NO,
+                @"is_in_grace_period": @NO,
+                @"will_renew": @YES,
+                @"vendor_product_id": @"mobi.mobilejump.freevpn.003",
+                @"store": @"app_store",
+                @"activated_at": @"2025-01-01T00:00:00.000Z",
+                @"renewed_at": @"2025-01-01T00:00:00.000Z",
+                @"expires_at": @"2099-01-01T00:00:00.000Z"
+            };
+            m[@"paid_access_levels"] = @{@"premium": lvl};
+            NSDictionary *sub = @{
+                @"store": @"app_store",
+                @"vendor_product_id": @"mobi.mobilejump.freevpn.003",
+                @"vendor_transaction_id": @"1000000999999999",
+                @"vendor_original_transaction_id": @"1000000999999999",
+                @"is_active": @YES,
+                @"is_lifetime": @NO,
+                @"is_sandbox": @NO,
+                @"will_renew": @YES,
+                @"is_in_grace_period": @NO,
+                @"is_refund": @NO,
+                @"activated_at": @"2025-01-01T00:00:00.000Z",
+                @"renewed_at": @"2025-01-01T00:00:00.000Z",
+                @"starts_at": @"2025-01-01T00:00:00.000Z",
+                @"expires_at": @"2099-01-01T00:00:00.000Z"
+            };
+            m[@"subscriptions"] = @{@"mobi.mobilejump.freevpn.003": sub};
+        }
+        for (NSString *k in @[@"is_premium", @"isPremium", @"isVip", @"is_vip"]) {
+            if (dict[k] != nil) {
+                if (!m) m = [dict mutableCopy];
+                m[k] = @YES;
+            }
+        }
+        for (NSString *k in @[@"data", @"attributes", @"profile", @"user", @"account", @"v"]) {
+            id sub = (m ? m[k] : dict[k]);
+            if (sub) {
+                id patched = patchVPNSuperObj(sub, depth + 1);
+                if (patched != sub) {
+                    if (!m) m = [dict mutableCopy];
+                    m[k] = patched;
+                }
+            }
+        }
+        return m ? m : obj;
+    }
+    return obj;
+}
+
+@interface VPNSuperReceiptURLProtocol : NSURLProtocol
+@end
+
+@implementation VPNSuperReceiptURLProtocol
+
++ (BOOL)canInitWithRequest:(NSURLRequest *)request {
+    NSString *host = request.URL.host.lowercaseString;
+    NSString *path = request.URL.path.lowercaseString;
+    if (host && path && [host containsString:@"itunes.apple.com"] && [path containsString:@"verifyreceipt"]) {
+        if (![NSURLProtocol propertyForKey:@"VPNSuperHandled" inRequest:request]) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
++ (NSURLRequest *)canonicalRequestForRequest:(NSURLRequest *)request {
+    return request;
+}
+
+- (void)startLoading {
+    NSDictionary *payload = vpnSuperFakeVerifyReceiptDict(nil);
+    NSData *jsonData = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
+    NSHTTPURLResponse *resp = [[NSHTTPURLResponse alloc] initWithURL:self.request.URL
+                                                          statusCode:200
+                                                         HTTPVersion:@"HTTP/1.1"
+                                                        headerFields:@{@"Content-Type": @"application/json"}];
+    [self.client URLProtocol:self didReceiveResponse:resp cacheStoragePolicy:NSURLCacheStorageNotAllowed];
+    if (jsonData) {
+        [self.client URLProtocol:self didLoadData:jsonData];
+    }
+    [self.client URLProtocolDidFinishLoading:self];
+}
+
+- (void)stopLoading {
+}
+
+@end
+
+%group VPNSuper
+
+%hook NSBundle
+
+- (NSURL *)appStoreReceiptURL {
+    NSURL *orig = %orig;
+    if (orig && [[NSFileManager defaultManager] fileExistsAtPath:orig.path]) {
+        NSDictionary *attrs = [[NSFileManager defaultManager] attributesOfItemAtPath:orig.path error:nil];
+        if (attrs && [attrs fileSize] > 0) {
+            return orig;
+        }
+    }
+    NSString *dummy = [NSTemporaryDirectory() stringByAppendingPathComponent:@"StoreKitReceipt"];
+    if (![[NSFileManager defaultManager] fileExistsAtPath:dummy]) {
+        [@"dummy_receipt" writeToFile:dummy atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    }
+    return [NSURL fileURLWithPath:dummy];
+}
+
+%end
+
+%hook NSJSONSerialization
+
++ (id)JSONObjectWithData:(NSData *)data options:(NSJSONReadingOptions)opt error:(NSError **)error {
+    id res = %orig;
+    return patchVPNSuperObj(res, 0);
+}
+
+%end
+
+static void ensureReceiptProtocolOnConfig(NSURLSessionConfiguration *cfg) {
+    if (!cfg) return;
+    NSMutableArray *protos = cfg.protocolClasses ? [cfg.protocolClasses mutableCopy] : [NSMutableArray array];
+    if (![protos containsObject:[VPNSuperReceiptURLProtocol class]]) {
+        [protos insertObject:[VPNSuperReceiptURLProtocol class] atIndex:0];
+        cfg.protocolClasses = protos;
+    }
+}
+
+%hook NSURLSessionConfiguration
+
++ (NSURLSessionConfiguration *)defaultSessionConfiguration {
+    NSURLSessionConfiguration *cfg = %orig;
+    ensureReceiptProtocolOnConfig(cfg);
+    return cfg;
+}
+
++ (NSURLSessionConfiguration *)ephemeralSessionConfiguration {
+    NSURLSessionConfiguration *cfg = %orig;
+    ensureReceiptProtocolOnConfig(cfg);
+    return cfg;
+}
+
+%end
+
+%hook NSURLSession
+
++ (NSURLSession *)sessionWithConfiguration:(NSURLSessionConfiguration *)configuration {
+    ensureReceiptProtocolOnConfig(configuration);
+    return %orig;
+}
+
++ (NSURLSession *)sessionWithConfiguration:(NSURLSessionConfiguration *)configuration delegate:(id<NSURLSessionDelegate>)delegate delegateQueue:(NSOperationQueue *)queue {
+    ensureReceiptProtocolOnConfig(configuration);
+    return %orig;
+}
+
+- (NSURLSessionDataTask *)dataTaskWithRequest:(NSURLRequest *)request completionHandler:(void (^)(NSData * _Nullable data, NSURLResponse * _Nullable response, NSError * _Nullable error))completionHandler {
+    NSString *urlStr = request.URL.absoluteString.lowercaseString;
+    if (completionHandler && urlStr && [urlStr containsString:@"itunes.apple.com/verifyreceipt"]) {
+        NSDictionary *payload = vpnSuperFakeVerifyReceiptDict(nil);
+        NSData *jsonData = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
+        NSHTTPURLResponse *resp = [[NSHTTPURLResponse alloc] initWithURL:request.URL statusCode:200 HTTPVersion:@"HTTP/1.1" headerFields:@{@"Content-Type": @"application/json"}];
+        void (^wrapped)(NSData *, NSURLResponse *, NSError *) = ^(NSData *d, NSURLResponse *r, NSError *e) {
+            completionHandler(jsonData, resp, nil);
+        };
+        return %orig(request, wrapped);
+    }
+    return %orig;
+}
+
+%end
+
+%end // VPNSuper
+
 static BOOL (*orig_kiwi_isPremium)(void);
 static BOOL hook_kiwi_isPremium(void) {
     return YES;
@@ -209,15 +462,11 @@ static BOOL hook_kiwi_isPremium(void) {
     if ([bid isEqualToString:@"co.allconnected.vpnmaster"]) {
         %init(VPNMaster);
         [NETunnelProviderManager loadAllFromPreferencesWithCompletionHandler:^(NSArray<NETunnelProviderManager *> * _Nullable managers, NSError * _Nullable error) {
-            if (error || managers.count > 0) return;
-            NETunnelProviderManager *mgr = [[NETunnelProviderManager alloc] init];
-            mgr.localizedDescription = @"VPN Proxy Master";
-            NETunnelProviderProtocol *proto = [[NETunnelProviderProtocol alloc] init];
-            proto.providerBundleIdentifier = @"co.allconnected.vpnmaster.tunnel";
-            proto.serverAddress = @"VPN Proxy Master";
-            mgr.protocolConfiguration = proto;
-            mgr.enabled = YES;
-            [mgr saveToPreferencesWithCompletionHandler:nil];
+            for (NETunnelProviderManager *mgr in managers) {
+                if ([mgr.protocolConfiguration.serverAddress isEqualToString:@"VPN Proxy Master"]) {
+                    [mgr removeFromPreferencesWithCompletionHandler:nil];
+                }
+            }
         }];
     } else if ([bid isEqualToString:@"timon.kiwi.vpn"]) {
         %init(KiwiVPN);
@@ -230,5 +479,8 @@ static BOOL hook_kiwi_isPremium(void) {
                 MSHookFunction((void *)(base + 0x130ad8), (void *)hook_kiwi_isPremium, (void **)&orig_kiwi_isPremium);
             }
         }
+    } else if ([bid isEqualToString:@"mobi.mobilejump.freevpn"]) {
+        [NSURLProtocol registerClass:[VPNSuperReceiptURLProtocol class]];
+        %init(VPNSuper);
     }
 }

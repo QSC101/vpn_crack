@@ -4,3 +4,4 @@ device.json
 *.local.json
 .env
 .theos/
+propmt.txt

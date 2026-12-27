@@ -1,0 +1,5 @@
+# Local device credentials / info (never commit)
+device.json
+.device.json
+*.local.json
+.env

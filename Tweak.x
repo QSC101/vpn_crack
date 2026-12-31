@@ -1,8 +1,10 @@
+%config(generator=internal)
+
 #import <Foundation/Foundation.h>
 #import <NetworkExtension/NetworkExtension.h>
 #import <objc/runtime.h>
+#import <objc/message.h>
 #import <dlfcn.h>
-#import <substrate.h>
 
 @interface VMVIPGradeUtils : NSObject
 + (NSUInteger)nextLevel:(NSUInteger)level;
@@ -153,8 +155,9 @@ static NSData *patchKiwiUserData(NSData *data) {
 + (id)dictionaryWithAppStoreReceipt:(id)path {
     id res = %orig;
     if (res) return res;
+    NSString *bid = [[NSBundle mainBundle] bundleIdentifier] ?: @"timon.kiwi.vpn";
     return @{
-        @"BundleIdentifier": @"timon.kiwi.vpn",
+        @"BundleIdentifier": bid,
         @"InApp": @[
             @{
                 @"ProductIdentifier": @"timon.kiwi.vpn.1year",
@@ -179,11 +182,21 @@ static NSData *patchKiwiUserData(NSData *data) {
 %hook NSUserDefaults
 
 - (id)objectForKey:(NSString *)defaultName {
+    if ([defaultName isEqualToString:@"BOUGHT_IAP_LOCAL_CHECK"] || [defaultName isEqualToString:@"BOUGHT_IAP"]) {
+        return @1;
+    }
     id val = %orig;
     if ([defaultName isEqualToString:@"ITEM_USER"]) {
         return patchKiwiUserData(val);
     }
     return val;
+}
+
+- (NSInteger)integerForKey:(NSString *)defaultName {
+    if ([defaultName isEqualToString:@"BOUGHT_IAP_LOCAL_CHECK"] || [defaultName isEqualToString:@"BOUGHT_IAP"]) {
+        return 1;
+    }
+    return %orig;
 }
 
 - (NSData *)dataForKey:(NSString *)defaultName {
@@ -234,7 +247,8 @@ static NSDictionary *vpnSuperFakeVerifyReceiptDict(NSDictionary *existingReceipt
     NSMutableDictionary *receiptInfo = existingReceipt ? [existingReceipt mutableCopy] : [NSMutableDictionary dictionary];
     long long nowMs = (long long)([[NSDate date] timeIntervalSince1970] * 1000.0);
     NSString *nowMsStr = [NSString stringWithFormat:@"%lld", nowMs];
-    receiptInfo[@"bundle_id"] = @"mobi.mobilejump.freevpn";
+    NSString *mainBid = [[NSBundle mainBundle] bundleIdentifier];
+    receiptInfo[@"bundle_id"] = mainBid.length ? mainBid : @"mobi.mobilejump.freevpn";
     receiptInfo[@"receipt_type"] = @"Production";
     if (!receiptInfo[@"adam_id"]) receiptInfo[@"adam_id"] = @1370293473;
     if (!receiptInfo[@"app_item_id"]) receiptInfo[@"app_item_id"] = @1370293473;
@@ -269,7 +283,8 @@ static id patchVPNSuperObj(id obj, int depth) {
         if (dict[@"status"] != nil && [dict[@"receipt"] isKindOfClass:[NSDictionary class]]) {
             NSDictionary *r = dict[@"receipt"];
             NSString *bid = r[@"bundle_id"];
-            if (!bid || [bid isEqualToString:@"mobi.mobilejump.freevpn"]) {
+            NSString *mainBid = [[NSBundle mainBundle] bundleIdentifier];
+            if (!bid || [bid isEqualToString:@"mobi.mobilejump.freevpn"] || (mainBid.length && [bid isEqualToString:mainBid])) {
                 return vpnSuperFakeVerifyReceiptDict(r);
             }
         }
@@ -457,9 +472,18 @@ static BOOL hook_kiwi_isPremium(void) {
     return YES;
 }
 
+typedef void (*MSHookFunction_t)(void *symbol, void *replace, void **result);
+
+static BOOL matchesApp(NSString *bid, NSString *expectedBid, const char *markerClass) {
+    if (bid && ([bid isEqualToString:expectedBid] || [bid hasPrefix:[expectedBid stringByAppendingString:@"."]])) {
+        return YES;
+    }
+    return markerClass ? (objc_getClass(markerClass) != Nil) : NO;
+}
+
 %ctor {
     NSString *bid = [[NSBundle mainBundle] bundleIdentifier];
-    if ([bid isEqualToString:@"co.allconnected.vpnmaster"]) {
+    if (matchesApp(bid, @"co.allconnected.vpnmaster", "VMVIPGradeUtils")) {
         %init(VPNMaster);
         [NETunnelProviderManager loadAllFromPreferencesWithCompletionHandler:^(NSArray<NETunnelProviderManager *> * _Nullable managers, NSError * _Nullable error) {
             for (NETunnelProviderManager *mgr in managers) {
@@ -468,18 +492,21 @@ static BOOL hook_kiwi_isPremium(void) {
                 }
             }
         }];
-    } else if ([bid isEqualToString:@"timon.kiwi.vpn"]) {
+    } else if (matchesApp(bid, @"timon.kiwi.vpn", "ReceiptUtils") || objc_getClass("_TtC10ShadowCoel14AppInitializer") != Nil) {
         %init(KiwiVPN);
-        Class ai = objc_getClass("_TtC10ShadowCoel14AppInitializer");
-        Method m = ai ? class_getInstanceMethod(ai, @selector(init)) : NULL;
-        Dl_info info = {0};
-        if (m && dladdr((void *)method_getImplementation(m), &info) && info.dli_fbase) {
-            const uint8_t *base = (const uint8_t *)info.dli_fbase;
-            if (*(const uint32_t *)(base + 0x130ad8) == 0xD10143FF) {
-                MSHookFunction((void *)(base + 0x130ad8), (void *)hook_kiwi_isPremium, (void **)&orig_kiwi_isPremium);
+        MSHookFunction_t mshook = (MSHookFunction_t)dlsym(RTLD_DEFAULT, "MSHookFunction");
+        if (mshook) {
+            Class ai = objc_getClass("_TtC10ShadowCoel14AppInitializer");
+            Method m = ai ? class_getInstanceMethod(ai, @selector(init)) : NULL;
+            Dl_info info = {0};
+            if (m && dladdr((void *)method_getImplementation(m), &info) && info.dli_fbase) {
+                const uint8_t *base = (const uint8_t *)info.dli_fbase;
+                if (*(const uint32_t *)(base + 0x130ad8) == 0xD10143FF) {
+                    mshook((void *)(base + 0x130ad8), (void *)hook_kiwi_isPremium, (void **)&orig_kiwi_isPremium);
+                }
             }
         }
-    } else if ([bid isEqualToString:@"mobi.mobilejump.freevpn"]) {
+    } else if (matchesApp(bid, @"mobi.mobilejump.freevpn", "_TtC8Services18PremiumServiceImpl") || objc_getClass("Adapty") != Nil) {
         [NSURLProtocol registerClass:[VPNSuperReceiptURLProtocol class]];
         %init(VPNSuper);
     }
